@@ -30,6 +30,20 @@ _preserve_host_send_routing: ContextVar[bool] = ContextVar(
     "hls_preserve_host_send_routing", default=False
 )
 
+def _is_recall_indicator(content: str) -> bool:
+    """True for the core memory recall indicator line.
+
+    Hermes 内核格式: ``🧠 <provider> — recalled N memories``
+    （见 agent/memory_manager.describe_recall）。长度上限防误伤正常回复。
+    """
+    text = content.strip()
+    return (
+        text.startswith("🧠 ")
+        and " — recalled" in text
+        and len(text) < 120
+    )
+
+
 def _classify_gateway_message(content: str) -> str:
     """Classify a gateway-internal message by its content for card category."""
     if not isinstance(content, str):
@@ -106,6 +120,13 @@ def _wrap_feishu_adapter_send(orig_send: Callable) -> Callable:
             return await orig_send(self_feishu, chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs)
 
         _text_content = content
+
+        # ── aiduCAT 对齐: 干掉内核的记忆召回指示器 ──
+        # Hermes 每轮召回后会 _emit_status("🧠 aiduMEI — recalled N memories")，
+        # 大叔 2026-12-17 拍板: 这行不要出现在飞书里。
+        if _is_recall_indicator(content):
+            _logger.debug("gateway_send: suppressed memory recall indicator")
+            return None
 
         if getattr(self_feishu, "_hls_cron_sending", 0) or getattr(self_feishu, "_hls_bg_sending", 0):
             return await orig_send(self_feishu, chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs)

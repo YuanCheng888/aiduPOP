@@ -358,8 +358,27 @@ class TestStructuralGuards:
         assert _LOADING_ELEMENT_ID in ids
 
 
-# ── 版本号 ───────────────────────────────────────────────────────────
+# ── 记忆召回指示器抑制 ──────────────────────────────────────────────
 
+
+class TestRecallIndicatorSuppression:
+
+    def test_matches_core_indicator(self) -> None:
+        from hermes_lark_streaming.patching.adapter import _is_recall_indicator
+        assert _is_recall_indicator("🧠 aiduMEI — recalled 5 memories")
+        assert _is_recall_indicator("🧠 aiduMEI — recalled 1 memory")
+        assert _is_recall_indicator("🧠 Hindsight — recalled relevant memory")
+        assert _is_recall_indicator("  🧠 aiduMEI — recalled 5 memories  ")
+
+    def test_does_not_match_normal_text(self) -> None:
+        from hermes_lark_streaming.patching.adapter import _is_recall_indicator
+        assert not _is_recall_indicator("大叔，aiduMEI 里 recalled 了 5 条")
+        assert not _is_recall_indicator("🧠 思考一下这个问题")
+        assert not _is_recall_indicator("")
+        assert not _is_recall_indicator("🧠 " + "x" * 200 + " — recalled")
+
+
+# ── 版本号 ───────────────────────────────────────────────────────────
 
 class TestVersion:
 
