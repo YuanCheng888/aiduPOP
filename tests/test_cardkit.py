@@ -315,7 +315,9 @@ class TestBuildFooterElements:
             fields=[["tokens"]],
         )
         assert len(result) >= 2
-        assert "🫧" in result[1]["content"]  # v2.2.0 泡波: 推理 token 💭→🫧
+        # aiduCAT 对齐: reasoning icon 已清空，token 数仍显示
+        assert "3.2K" in result[1]["content"]
+        assert "🫧" not in result[1]["content"]
 
     def test_tokens_without_reasoning_no_thinking_icon(self) -> None:
         result = _build_footer_elements(
@@ -1075,6 +1077,11 @@ class TestBuildUnifiedPanelTrimming:
             max_reasoning_rounds=20,
             max_tool_steps=20,
         )
+        # aiduCAT 对齐后每个工具只占一行元素，正常内容远不到上限；
+        # 人为放大 panel 以验证「安全网本身」仍然生效。
+        panel["elements"].extend(
+            {"tag": "markdown", "content": f"extra {i}"} for i in range(220)
+        )
         card = {
             "schema": "2.0",
             "body": {"elements": [panel, {"tag": "markdown", "content": "Test answer"}]},
@@ -1115,6 +1122,11 @@ class TestEnforcePanelElementBudget:
             show_reasoning=True,
             max_reasoning_rounds=30,
             max_tool_steps=30,
+        )
+        # aiduCAT 对齐后每个工具只占一行元素，正常内容远不到上限；
+        # 人为放大以验证增量 panel 预算保护本身仍然生效。
+        panel["elements"].extend(
+            {"tag": "markdown", "content": f"extra {i}"} for i in range(220)
         )
         reserved = [
             {"tag": "markdown", "content": "answer"},

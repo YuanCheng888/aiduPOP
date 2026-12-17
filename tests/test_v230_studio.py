@@ -62,9 +62,9 @@ class TestStudioPresets:
         assert "classic_workflow" in PRESETS
         assert "cyber_minimal" in PRESETS
         bw = PRESETS["bubble_wave"]["theme"]
-        assert bw["round_icon"] == "🌊"
+        assert bw["round_icon"] == "💭"
         assert bw["collapse_icon"] == "💦"
-        assert bw["tool_icons"]["exec"] == "👩🏻‍💻"
+        assert bw["tool_icons"]["exec"] == "💻"
 
 
 class TestStudioConfigIO:

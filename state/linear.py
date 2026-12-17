@@ -31,6 +31,7 @@ class UnifiedLinearState:
         "bg_review_messages",
         "_panel_events",
         "_tool_count",
+        "status_word",
     )
 
     def __init__(self) -> None:
@@ -59,6 +60,10 @@ class UnifiedLinearState:
         self._panel_events: list[tuple[str, int]] = []
         self._tool_count: int = 0
 
+        # aiduCAT 对齐: 状态行文字（aiduPOPing / Thinking / Running，无省略号），
+        # 由事件驱动，flush 时与卡片上的状态行同步。
+        self.status_word: str = "aiduPOPing"
+
     def on_reasoning_delta(self, text: str) -> None:
         """Reasoning text increment. Starts a new round if not already in one."""
         import logging as _logging
@@ -86,6 +91,7 @@ class UnifiedLinearState:
             # First token of a new reasoning round
             self._reasoning_start = time.time()
         self._current_reasoning += text
+        self.status_word = "Thinking"
         self.panel_dirty = True
         self.panel_visible = True
 
@@ -93,6 +99,7 @@ class UnifiedLinearState:
         """Answer text increment. Finalizes any in-progress reasoning first."""
         self._finalize_current_reasoning()
         self.answer_text += text
+        self.status_word = "aiduPOPing"
         self.answer_dirty = True
 
     def on_tool_event(self, is_new_tool: bool = True) -> None:
@@ -101,6 +108,7 @@ class UnifiedLinearState:
         if is_new_tool:
             self._panel_events.append(("tool", self._tool_count))
             self._tool_count += 1
+        self.status_word = "Running"
         self.tool_steps_dirty = True
         self.panel_dirty = True
         self.panel_visible = True

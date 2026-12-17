@@ -21,51 +21,44 @@ __all__ = [
     "is_emoji_icon",
 ]
 
-# ── 出厂默认主题: 泡波样式 ────────────────────────────────────────────
+# ── 出厂默认主题: aiduCAT 对齐样式 ──────────────────────────────────
+# 2026-12-17 大叔拍板：去掉女神头像定制，图标向 aiduCAT 对齐。
 BUBBLE_WAVE: dict[str, Any] = {
     # ── 工具步图标（决策表①；key = 描述符首别名，见 state/tooluse.py）──
     "tool_icons": {
-        "skill": "🤹🏻‍♀️",       # Load skill
-        "read": "👩🏻‍🏫",        # Read
-        "write": "👩🏻‍🎨",       # Edit
-        "web_search": "🕵🏻‍♀️",  # Search
-        "web_fetch": "👩🏻‍🚀",   # Fetch web page
-        "grep": "👩🏻‍🔬",        # Search text
-        "glob": "👮🏻‍♀️",        # Search files
-        "exec": "👩🏻‍💻",        # Run command
-        "browser": "🥷🏻",       # Browser
-        "agent": "👷🏻‍♀️",       # Run sub-agent
-        "check": "👩🏻‍⚖️",       # Check
-        "analyze": "👩🏻‍🎓",     # Analyze
-        "fallback": "👩🏻‍🔧",    # 未识别工具
+        "skill": "📚",         # Load skill
+        "read": "📖",          # Read
+        "write": "⌨️",         # Edit
+        "web_search": "🌐",    # Search
+        "web_fetch": "🌐",     # Fetch web page
+        "grep": "🔍",          # Search text
+        "glob": "🗂️",          # Search files
+        "exec": "💻",          # Run command
+        "browser": "🌐",       # Browser
+        "agent": "🤖",         # Run sub-agent
+        "check": "✅",         # Check
+        "summarize": "💻",     # Analyze（描述符首别名是 summarize，见 state/tooluse.py）
+        "fallback": "🖥️",      # 未识别工具
     },
-    # ── 推理轮标题图标（决策表① #33）──
-    "round_icon": "🌊",
-    # ── Panel header 统计行（嘟嘟专属纯正配置：👸🏻模型 · 🌊思考 · 🫧工具 · ✨时间）──
+    # ── 推理轮标题图标（aiduCAT 无轮次标题，保留 key 防 KeyError）──
+    "round_icon": "💭",
+    # ── Panel header 统计行（aiduCAT: 模型 · 💭思考 · 🛠️工具 · ⏱️时间）──
     "panel": {
-        "model_prefix": "👸🏻",
-        "rounds_icon": "🌊",
-        "tools_icon": "🫧",
-        "elapsed_icon": "✨",
+        "model_prefix": "",
+        "rounds_icon": "💭",
+        "tools_icon": "🛠️",
+        "elapsed_icon": "⏱️",
         "separator": " · ",
     },
-    # ── 折叠提示图标（决策表③: ⚡→💦；文案结构不变）──
+    # ── 折叠提示图标 ──
     "collapse_icon": "💦",
-    # ── Footer（决策表③: ☤/↑↓ 保持，推理 token 💭→🫧）──
+    # ── Footer（aiduCAT 无 footer；前缀清空）──
     "footer": {
-        "model_prefix": "☤",
-        "reasoning_icon": "🫧",
+        "model_prefix": "",
+        "reasoning_icon": "",
     },
-    # ── Reaction → 状态标签（决策表③；拦截默认关闭 — 嘟嘟定制，数据供开源启用方使用）──
-    "reactions": {
-        "👩🏻‍🏫": "Reading",
-        "🙆🏻‍♀️": "Done",
-        "🧏🏻‍♀️": "Thinking",
-        "💆🏻‍♀️": "Processing",
-        "🙋🏻‍♀️": "Completed",
-        "🙅🏻‍♀️": "Refreshing",
-        "💁🏻‍♀️": "Composing",
-    },
+    # ── Reaction → 状态标签（aiduCAT 只有单一 Get 到达提示，无状态标签）──
+    "reactions": {},
 }
 
 # 飞书官方 standard_icon token 形如 "tool_02" / "edit_outlined" / "down-small-ccm_outlined"

@@ -374,8 +374,9 @@ async def test_create_linear_card_includes_device_text_size_styles() -> None:
     await ctrl._do_unified_flush(session)
 
     batch_actions = ctrl._client.cardkit_batch_update.await_args.args[1]
-    add_action = next(a for a in batch_actions if a["action"] == "add_elements")
-    answer, panel = add_action["params"]["elements"]
+    add_actions = [a for a in batch_actions if a["action"] == "add_elements"]
+    answer = add_actions[0]["params"]["elements"][0]
+    panel = add_actions[1]["params"]["elements"][0]
     assert answer["text_size"] == "aidupop_body"
     assert panel["header"]["title"]["text_size"] == "small"
 
@@ -773,7 +774,7 @@ class TestDoUnifiedFlush:
             a for a in all_actions
             if a["action"] == "delete_elements"
         ]
-        assert len(add_actions) == 1  # Phase 2: add answer element (panel not needed for answer-only content)
+        assert len(add_actions) == 2  # aiduCAT 对齐: answer 插状态行前 + panel 插状态行后
         assert len(delete_hint_actions) == 1  # Delete loading hint
         assert "hint_removed" in session._creation_stages
         assert "answer" in session._creation_stages  # Answer element created (Path B: answer only)
@@ -807,7 +808,9 @@ class TestDoUnifiedFlush:
             a for a in all_actions
             if a["action"] == "delete_elements"
         ]
-        assert len(add_actions) == 1  # Phase 2: add panel + answer element
+        assert len(add_actions) == 2  # aiduCAT 对齐: answer 插状态行前 + panel 插状态行后
+        assert add_actions[0]["params"]["type"] == "insert_before"
+        assert add_actions[1]["params"]["type"] == "insert_after"
         assert len(delete_hint_actions) == 1
         assert "hint_removed" in session._creation_stages
         assert "panel" in session._creation_stages
@@ -1023,7 +1026,7 @@ class TestReasoningFinalization:
         # The panel should have been updated (Phase 2: add_elements)
         assert len(batch_calls) >= 1
         add_actions = [a for a in batch_calls[0] if a["action"] == "add_elements"]
-        assert len(add_actions) == 1
+        assert len(add_actions) == 2
 
 
 # ── _do_linear_complete 集成测试 ──
@@ -1257,13 +1260,16 @@ class TestDoLinearComplete:
 
     @pytest.mark.asyncio
     async def test_close_streaming_passes_summary(self) -> None:
-        """close_streaming is called with summary text from answer.
+        """close_streaming is called with the terminal status word as summary.
 
         This is the fix for the "处理中..." stays in conversation list bug:
         when close_streaming is called, the summary MUST be passed in the
         same request so Feishu atomically updates the conversation list
-        preview from "处理中..." to the actual answer text.  A separate
+        preview from "处理中..." to the final state.  A separate
         cardkit_update_summary call does NOT reliably work.
+
+        aiduCAT 对齐 (2026-12-17): summary 是状态词（✅Completed），
+        不再是答案前 120 字。
 
         See: 飞书开放平台 → 卡片2.0 → 流式更新 → 完成后关闭流式更新模式
         """
@@ -1286,11 +1292,10 @@ class TestDoLinearComplete:
 
         assert await ctrl._do_linear_complete(session) is True
 
-        # close_streaming should have been called with summary kwarg
-        # containing the answer text
+        # close_streaming should have been called with the terminal status word
         assert len(close_kwargs) >= 1
         summary = close_kwargs[0].get("summary", "")
-        assert "Hello" in summary
+        assert summary == "✅Completed"
         assert "处理中" not in summary
 
     @pytest.mark.asyncio

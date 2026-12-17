@@ -229,19 +229,18 @@ class TestGatewayCardRegistry:
 
 
 class TestReactionStatusMap:
-    """Test Phase 3: reaction emoji to status label mapping."""
+    """Test Phase 3: reaction emoji to status label mapping (aiduCAT 对齐后为空)."""
 
-    def test_reaction_map_exists(self):
+    def test_reaction_map_is_empty(self):
         from hermes_lark_streaming.patching import _REACTION_STATUS_MAP
         assert isinstance(_REACTION_STATUS_MAP, dict)
-        assert len(_REACTION_STATUS_MAP) > 0
+        # aiduCAT 只有单一 Get 到达提示，无状态标签映射
+        assert _REACTION_STATUS_MAP == {}
 
-    def test_common_reactions_mapped(self):
+    def test_common_reactions_not_mapped(self):
         from hermes_lark_streaming.patching import _REACTION_STATUS_MAP
-        # v2.2.0 泡波样式 reaction emoji（猴哥拍板，决策表③）
-        assert "👩🏻‍🏫" in _REACTION_STATUS_MAP
-        assert "🙆🏻‍♀️" in _REACTION_STATUS_MAP
-        assert "🧏🏻‍♀️" in _REACTION_STATUS_MAP
+        for emoji in ("👩🏻‍🏫", "🙆🏻‍♀️", "🧏🏻‍♀️"):
+            assert emoji not in _REACTION_STATUS_MAP
 
     def test_reaction_values_are_strings(self):
         from hermes_lark_streaming.patching import _REACTION_STATUS_MAP

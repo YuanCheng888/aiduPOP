@@ -17,8 +17,16 @@ _T: dict[str, tuple[str, str]] = {
     "status_stopped": ("Stopped", "已停止"),
     "elapsed": ("Elapsed {}", "耗时 {}"),
     "context": ("Context {}", "上下文 {}"),
-    "processing": ("☤Hermesing…", "☤Hermesing…"),  # ☤紧贴无空格，对齐 panel header model
-    "processing_prefix": ("💭 Processing...", "☤Hermesing…"),  # v2.2.0 猴哥拍板: 中文对齐卡片 summary
+    "processing": ("aiduPOPing…", "aiduPOPing…"),  # aiduCAT 对齐: 无 ☤ 前缀
+    "processing_prefix": ("aiduPOPing…", "aiduPOPing…"),  # v2.2.0 猴哥拍板: 中文对齐卡片 summary
+    # ── aiduCAT 对齐的状态词（卡片内状态行 + summary）──
+    "status_hermesing": ("aiduPOPing", "aiduPOPing"),
+    "status_thinking": ("Thinking", "Thinking"),
+    "status_running": ("Running", "Running"),
+    "status_done": ("✅Completed", "✅Completed"),
+    "status_stopped": ("⭕️Stopped", "⭕️Stopped"),
+    "status_timeout": ("⚠️Timed out", "⚠️Timed out"),
+    "status_failed": ("❌Failed", "❌Failed"),
     "thought": ("Thought", "思考"),
     "thinking_panel": ("Thinking", "思考中"),
     "thought_for": ("Thought for {}", "思考了 {}"),
@@ -53,11 +61,11 @@ _T: dict[str, tuple[str, str]] = {
     "cost_estimated": ("${} (est.)", "${} (估算)"),
     "cost_actual": ("${} (actual)", "${} (实报)"),
     "cost_included": ("Free", "免费"),
-    # ── Unified panel i18n (v2.2.0 泡波样式: 中文 💭→🫧 🛠️→✨ 轮→波; 英文不动) ──
-    "agent_process": ("💭", "🫧"),
-    "rounds": ("💭{}", "🫧{}"),
-    "tools_count": ("🛠️{}", "✨{}"),
-    "round_n": ("Round {}", "第 {} 波"),
+    # ── Unified panel i18n (aiduCAT 对齐: 💭 思考 · 🛠️ 工具) ──
+    "agent_process": ("💭", "💭"),
+    "rounds": ("💭{}", "💭{}"),
+    "tools_count": ("🛠️{}", "🛠️{}"),
+    "round_n": ("Thought {}", "思考 {}"),
 }
 
 def _i18n(en: str, zh: str) -> dict[str, str]:

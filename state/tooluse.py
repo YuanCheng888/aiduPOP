@@ -117,11 +117,11 @@ def _basename_only(text: str) -> str:
 # v2.2.0: "emoji" = 泡波样式图标（theme 层默认值，见 cardkit/theme.py）；
 # "icon" 保留官方 token 作为回退（theme 覆盖成 token 时走 standard_icon 渲染）。
 _TOOL_DESCRIPTORS: list[dict[str, Any]] = [
-    {"aliases": ["skill", "skill_view", "skill_manage", "skills_list"], "icon": "app-default_outlined", "emoji": "🤹🏻‍♀️", "title": "Load skill", "sanitizer": None},
+    {"aliases": ["skill", "skill_view", "skill_manage", "skills_list"], "icon": "app-default_outlined", "emoji": "📚", "title": "Load skill", "sanitizer": None},
     {
         "aliases": ["read", "open", "read_file"],
         "icon": "file-link-text_outlined",
-        "emoji": "👩🏻‍🏫",
+        "emoji": "📖",
         "title": "Read",
         "sanitizer": "path",
         "no_result": True,
@@ -129,7 +129,7 @@ _TOOL_DESCRIPTORS: list[dict[str, Any]] = [
     {
         "aliases": ["write", "edit", "write_file", "patch"],
         "icon": "edit_outlined",
-        "emoji": "👩🏻‍🎨",
+        "emoji": "⌨️",
         "title": "Edit",
         "sanitizer": "path",
         "no_result": True,
@@ -137,37 +137,37 @@ _TOOL_DESCRIPTORS: list[dict[str, Any]] = [
     {
         "aliases": ["web_search", "web-search"],
         "icon": "search_outlined",
-        "emoji": "🕵🏻‍♀️",
+        "emoji": "🌐",
         "title": "Search",
         "sanitizer": "search",
     },
     {
         "aliases": ["web_fetch", "web-fetch", "fetch", "web_extract"],
         "icon": "language_outlined",
-        "emoji": "👩🏻‍🚀",
+        "emoji": "🌐",
         "title": "Fetch web page",
         "sanitizer": "url",
         "no_result": True,
     },
-    {"aliases": ["grep"], "icon": "doc-search_outlined", "emoji": "👩🏻‍🔬", "title": "Search text", "sanitizer": "search"},
-    {"aliases": ["glob", "search_files"], "icon": "folder_outlined", "emoji": "👮🏻‍♀️", "title": "Search files", "sanitizer": "path"},
+    {"aliases": ["grep"], "icon": "doc-search_outlined", "emoji": "🔍", "title": "Search text", "sanitizer": "search"},
+    {"aliases": ["glob", "search_files"], "icon": "folder_outlined", "emoji": "🗂️", "title": "Search files", "sanitizer": "path"},
     {
         "aliases": ["exec", "bash", "command", "run", "terminal", "execute_code"],
         "icon": "setting_outlined",
-        "emoji": "👩🏻‍💻",
+        "emoji": "💻",
         "title": "Run command",
         "sanitizer": "command",
     },
     {
         "aliases": ["browser", "playwright", "navigate", "browser_exec"],
         "icon": "browser-mac_outlined",
-        "emoji": "🥷🏻",
+        "emoji": "🌐",
         "title": "Browser",
         "no_result": True,
     },
-    {"aliases": ["agent", "task", "spawn", "delegate", "delegate_task"], "icon": "robot_outlined", "emoji": "👷🏻‍♀️", "title": "Run sub-agent"},
-    {"aliases": ["check", "determine", "verify"], "icon": "list-check_outlined", "emoji": "👩🏻‍⚖️", "title": "Check"},
-    {"aliases": ["summarize", "analyze", "prepare", "vision_analyze"], "icon": "report_outlined", "emoji": "👩🏻‍🎓", "title": "Analyze"},
+    {"aliases": ["agent", "task", "spawn", "delegate", "delegate_task"], "icon": "robot_outlined", "emoji": "🤖", "title": "Run sub-agent"},
+    {"aliases": ["check", "determine", "verify"], "icon": "list-check_outlined", "emoji": "✅", "title": "Check"},
+    {"aliases": ["summarize", "analyze", "prepare", "vision_analyze"], "icon": "report_outlined", "emoji": "💻", "title": "Analyze"},
 ]
 
 def _resolve_tool_descriptor(name: str | None) -> dict[str, Any] | None:
@@ -308,7 +308,7 @@ class ToolUseTracker:
             if desc:
                 icon = tool_icons.get(desc["aliases"][0], desc["emoji"])
             else:
-                icon = tool_icons.get("fallback", "👩🏻‍🔧")
+                icon = tool_icons.get("fallback", "🖥️")
             steps.append(
                 {
                     "name": s.name,

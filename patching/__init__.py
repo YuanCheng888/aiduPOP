@@ -568,6 +568,14 @@ def _apply_feishu_adapter_patches(FeishuAdapter, *, is_repatch: bool = False) ->
         #         FeishuAdapter._remove_reaction = _wrap_feishu_adapter_delete_reaction(FeishuAdapter._remove_reaction)
         #     except AttributeError:
         #         _logger.debug("hermes-lark-streaming: FeishuAdapter.delete_reaction/_remove_reaction not found, reaction interception skipped")
+        # ── aiduCAT 对齐: 关闭飞书消息上的处理中表情（Typing / CrossMark）──
+        # 大叔 2026-12-17 拍板: 发言下面的那个响应表情不需要。
+        # feishu 平台默认会加 Typing、失败时加 CrossMark；这里强制关闭。
+        try:
+            FeishuAdapter._reactions_enabled = lambda self: False
+            _logger.info("hermes-lark-streaming: processing reactions disabled ✓ (aiduCAT 对齐)")
+        except Exception:
+            _logger.debug("hermes-lark-streaming: _reactions_enabled override skipped", exc_info=True)
         # NOTE(v0.15.4): send_image_file / send_image interceptors DELETED (2026-06-09).
 
         try:

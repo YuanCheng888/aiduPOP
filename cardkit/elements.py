@@ -101,6 +101,9 @@ UNIFIED_PANEL_ELEMENT_ID = "agent_process_panel"
 _LOADING_ELEMENT_ID = "loading_icon"
 _LOADING_HINT_ELEMENT_ID = "context_loading_hint"
 _LOADING_IMG_KEY = "img_v3_02vb_496bec09-4b43-4773-ad6b-0cdd103cd2bg"
+# aiduCAT 对齐: Hermes Agent logo（与 aiduCAT 同一飞书租户，img_key 复用；
+# 若被飞书拒绝，header 回退为标准下箭头，绝不让卡片因 icon 失败）。
+_AGENT_LOGO_IMG_KEY = "img_v3_02174_39240264-844a-4ac7-8968-e9acc8331c1g"
 
 def _count_tag_objects(obj: Any) -> int:
     """Recursively count JSON objects with tag key. Feishu Card 2.0 caps at 200 elements."""
@@ -161,20 +164,39 @@ def _streaming_element(
         "element_id": element_id,
     }
 
-def _loading_element() -> dict:
-    """Loading spinner element (div with icon — div natively supports icon, markdown varies)."""
+def _loading_element(status_word: str = "aiduPOPing") -> dict:
+    """aiduCAT 对齐的状态行: 状态词 + 飞书 loading 动图（同一元素 id，便于增量更新）."""
     return {
-        "tag": "div",
-        "icon": {
-            "tag": "custom_icon",
-            "img_key": _LOADING_IMG_KEY,
-            "size": "16px 16px",
-        },
-        "text": {
-            "tag": "plain_text",
-            "content": " ",
-        },
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "4px",
         "element_id": _LOADING_ELEMENT_ID,
+        "columns": [
+            {
+                "tag": "column",
+                "width": "auto",
+                "vertical_align": "center",
+                "elements": [
+                    {"tag": "markdown", "content": status_word, "text_size": "notation"},
+                ],
+            },
+            {
+                "tag": "column",
+                "width": "auto",
+                "vertical_align": "center",
+                "elements": [
+                    {
+                        "tag": "div",
+                        "icon": {
+                            "tag": "custom_icon",
+                            "img_key": _LOADING_IMG_KEY,
+                            "size": "16px 16px",
+                        },
+                        "text": {"tag": "plain_text", "content": " "},
+                    },
+                ],
+            },
+        ],
     }
 
 def _loading_hint_element() -> dict:
@@ -221,7 +243,7 @@ def _format_model_display(model: str | None) -> str | None:
     - 去 provider 路径前缀（a/b/model → model）
     - 去日期尾巴（-20250514 / -2025-05-14）
     - 过长截断，避免 panel 标题被长 ID 撑丑
-    - 前缀用单字符 ☤（U+2695，无 VS16），飞书 notation 字号下比 ☤ 更利落
+    - 前缀在 aiduCAT 对齐后清空（theme.model_prefix = ""），纯显示模型名
     """
     if not model:
         return None
@@ -246,12 +268,12 @@ def build_panel_header(
     show_reasoning: bool = True,
     model: str | None = None,
 ) -> dict:
-    """Build header dict for unified panel — 嘟嘟定制: 纯统计，无状态文字."""
+    """Build header dict for unified panel — aiduCAT 对齐: 纯统计，无状态文字."""
     rounds_count = len(reasoning_rounds) + (1 if current_reasoning_text else 0)
     tools_count = len(tool_steps)
     elapsed_str = _format_elapsed(tool_elapsed_ms)
 
-    # 组装: ☤model · 🫧N · ✨N · 🎶elapsed（v2.2.0 泡波样式，图标走 theme 层；☤/· 保持）
+    # 组装: model · 💭N · 🛠️N · ⏱️elapsed（aiduCAT metaHeader 同款）
     th_panel = get_theme()["panel"]
     parts: list[str] = []
     model_disp = _format_model_display(model)
@@ -264,25 +286,25 @@ def build_panel_header(
     ])
     stats = th_panel["separator"].join(parts)
 
+    # aiduCAT: header title 是 markdown（notation 字号），不是 plain_text。
     title_el = {
-        "tag": "plain_text",
+        "tag": "markdown",
         "content": stats,
-        "text_color": "grey",
         "text_size": "notation",
     }
 
+    # aiduCAT: agent logo 放 header icon 槽，icon_position=left，展开不旋转。
     icon_el = {
-        "tag": "standard_icon",
-        "token": "down-small-ccm_outlined",
+        "tag": "custom_icon",
+        "img_key": _AGENT_LOGO_IMG_KEY,
         "size": "16px 16px",
-        "color": "grey",
     }
     return {
         "title": title_el,
         "vertical_align": "center",
         "icon": icon_el,
-        "icon_position": "right",
-        "icon_expanded_angle": -180,
+        "icon_position": "left",
+        "icon_expanded_angle": 0,
     }
 
 _REASONING_DISPLAY_LIMIT = 2000  # 单条推理文本最大显示字数
@@ -293,6 +315,18 @@ def _truncate_reasoning(text: str) -> str:
         return text
     suffix = "\n\n... (已截断，共 {} 字)".format(len(text))
     return text[:_REASONING_DISPLAY_LIMIT - len(suffix)] + suffix
+
+
+def _reasoning_text_element(text: str) -> dict:
+    """aiduCAT 对齐: `💭 思考文本`，无轮次标题、无缩进."""
+    return {
+        "tag": "div",
+        "text": {
+            "tag": "lark_md",
+            "content": f"💭 {_truncate_reasoning(text)}",
+            "text_size": "notation",
+        },
+    }
 
 def build_panel_children(*, reasoning_rounds: list, current_reasoning_text: str = "", tool_steps: list[dict], show_reasoning: bool = True, panel_events: list[tuple[str, int]] | None = None, max_tool_steps: int = 20, max_reasoning_rounds: int = 20) -> list[dict]:
     """Build child elements for unified panel body. Renders chronologically (panel_events)
@@ -375,19 +409,9 @@ def build_panel_children(*, reasoning_rounds: list, current_reasoning_text: str 
         for kind, idx in panel_events:
             if kind == "reasoning" and show_reasoning and idx < len(reasoning_rounds):
                 round_ = reasoning_rounds[idx]
-                children.append(_build_reasoning_round_title(
-                    round_.index, round_.elapsed_ms, finalized=True,
-                ))
+                # aiduCAT 对齐: 无轮次标题，思考文本直接 💭 进 panel
                 if round_.text.strip():
-                    children.append({
-                        "tag": "div",
-                        "margin": "0px 0px 0px 22px",
-                        "text": {
-                            "tag": "lark_md",
-                            "content": _truncate_reasoning(round_.text),
-                            "text_size": "notation",
-                        },
-                    })
+                    children.append(_reasoning_text_element(round_.text))
             elif kind == "tool" and idx < len(tool_steps):
                 if idx not in rendered_tools:
                     step = tool_steps[idx]
@@ -396,20 +420,8 @@ def build_panel_children(*, reasoning_rounds: list, current_reasoning_text: str 
 
         # In-progress reasoning.
         if current_reasoning_text and show_reasoning:
-            in_progress_idx = num_rounds  # 1-based
-            children.append(_build_reasoning_round_title(
-                in_progress_idx, 0, finalized=False,
-            ))
             if current_reasoning_text.strip():
-                children.append({
-                    "tag": "div",
-                    "margin": "0px 0px 0px 22px",
-                    "text": {
-                        "tag": "lark_md",
-                        "content": _truncate_reasoning(current_reasoning_text),
-                        "text_size": "notation",
-                    },
-                })
+                children.append(_reasoning_text_element(current_reasoning_text))
 
         # Remaining tool steps not in panel_events.
         for i, step in enumerate(tool_steps):
@@ -423,36 +435,13 @@ def build_panel_children(*, reasoning_rounds: list, current_reasoning_text: str 
         )
         if has_reasoning:
             for round_ in reasoning_rounds:
-                children.append(_build_reasoning_round_title(
-                    round_.index, round_.elapsed_ms, finalized=True,
-                ))
                 if round_.text.strip():
-                    children.append({
-                        "tag": "div",
-                        "margin": "0px 0px 0px 22px",
-                        "text": {
-                            "tag": "lark_md",
-                            "content": _truncate_reasoning(round_.text),
-                            "text_size": "notation",
-                        },
-                    })
+                    children.append(_reasoning_text_element(round_.text))
 
             # In-progress reasoning.
             if current_reasoning_text:
-                in_progress_idx = num_rounds
-                children.append(_build_reasoning_round_title(
-                    in_progress_idx, 0, finalized=False,
-                ))
                 if current_reasoning_text.strip():
-                    children.append({
-                        "tag": "div",
-                        "margin": "0px 0px 0px 22px",
-                        "text": {
-                            "tag": "lark_md",
-                            "content": _truncate_reasoning(current_reasoning_text),
-                            "text_size": "notation",
-                        },
-                    })
+                    children.append(_reasoning_text_element(current_reasoning_text))
 
         # Tool steps.
         for step in tool_steps:
@@ -488,7 +477,7 @@ def build_unified_panel(*, reasoning_rounds: list, current_reasoning_text: str =
         "header": header,
         "border": {"color": border_color, "corner_radius": "5px"},
         "vertical_spacing": "4px",
-        "padding": "8px 8px 8px 8px",
+        "padding": "6px 8px 6px 8px",
         "elements": children,
     }
     panel["element_id"] = element_id or UNIFIED_PANEL_ELEMENT_ID
@@ -499,43 +488,31 @@ def build_unified_panel(*, reasoning_rounds: list, current_reasoning_text: str =
     return panel
 
 def _build_tool_step_elements(step: dict) -> list[dict]:
-    elements: list[dict] = [_build_tool_step_title(step)]
-    detail = _build_tool_step_detail(step)
-    if detail:
-        elements.append(detail)
-    output = _build_tool_step_output(step)
-    if output:
-        elements.append(output)
-    return elements
+    # aiduCAT 对齐: 每个工具只保留一行式标题（emoji 名字 — 摘要），不再展开
+    # detail/Result/Error 代码块。原始输出仍在 Hermes 会话与日志里。
+    return [_build_tool_step_title(step)]
+
 
 def _build_tool_step_title(step: dict) -> dict:
     status = step.get("status", "running")
     status_info = _tool_status_info(status)
     title = step.get("title", step.get("name", "tool"))
+    detail = str(step.get("detail") or "").strip()
+    state_icon = "❌" if status == "error" else ("⏹" if status == "stopped" else "")
     icon_val = step.get("icon", "tool_02")
-    if is_emoji_icon(icon_val):
-        # v2.2.0 泡波样式: emoji 不能进 standard_icon token（渲染空白），
-        # 前置进 lark_md 文本、省略 icon 键（div 无 icon 合法，布局不变）
-        content = f"{icon_val} <font color='{status_info['color']}'>**{_escape_md(title)}**</font>"
-        return {
-            "tag": "div",
-            "text": {
-                "tag": "lark_md",
-                "content": content,
-                "text_size": "notation",
-            },
-        }
-    content = f"<font color='{status_info['color']}'>**{_escape_md(title)}**</font>"
+
+    # aiduCAT 行格式: `- 🖥️ **Bash** — git status`（aiduCAT 用 markdown 列表行）
+    prefix = f"{icon_val} " if is_emoji_icon(icon_val) else ""
+    line = f"- {prefix}<font color='{status_info['color']}'>**{_escape_md(title)}**</font>"
+    if detail:
+        line += f" — {_escape_md(detail)}"
+    if state_icon:
+        line += f" {state_icon}"
     return {
         "tag": "div",
-        "icon": {
-            "tag": "standard_icon",
-            "token": icon_val,
-            "color": "grey",
-        },
         "text": {
             "tag": "lark_md",
-            "content": content,
+            "content": line,
             "text_size": "notation",
         },
     }
@@ -907,8 +884,9 @@ def _render_footer_field(
         reasoning_t = data.get("reasoning_tokens", 0) or 0
         if input_t or output_t:
             v = f"↑ {_compact(input_t)} ↓ {_compact(output_t)}"
+            reasoning_icon = get_theme()["footer"]["reasoning_icon"]
             if reasoning_t:
-                v += f" {get_theme()['footer']['reasoning_icon']} {_compact(reasoning_t)}"
+                v += f" {reasoning_icon} {_compact(reasoning_t)}" if reasoning_icon else f" {_compact(reasoning_t)}"
             return v, v
         return None, None
 

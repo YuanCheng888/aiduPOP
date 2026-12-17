@@ -13,6 +13,7 @@ from ..cardkit import (
     UNIFIED_PANEL_ELEMENT_ID,
     _LOADING_ELEMENT_ID,
     _LOADING_HINT_ELEMENT_ID,
+    _loading_element,
     _streaming_element,
     build_streaming_card_v2,
     build_unified_panel,
@@ -29,6 +30,7 @@ from ..cardkit.md import (
     optimize_markdown_style,
 )
 from ..cardkit.theme import get_theme
+from ..cardkit.i18n import _t
 from ..state.linear import UnifiedLinearState
 from ..state.text import split_reasoning_text
 from ..feishu import (
@@ -64,16 +66,19 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger("hermes_lark_streaming")
 
-def _build_seal_summary(state: UnifiedLinearState | None) -> str:
-    """Build seal summary from state — answer text or fallback to reasoning."""
-    if state is None:
-        return ""
-    summary_text = state.answer_text
-    if not summary_text and state.reasoning_rounds:
-        summary_text = state.reasoning_rounds[-1].text if state.reasoning_rounds else ""
-    if summary_text:
-        return summary_text[:120].replace("\n", " ").replace("```", "").strip()
-    return ""
+def _build_seal_summary(
+    state: UnifiedLinearState | None,
+    *,
+    is_error: bool = False,
+    is_aborted: bool = False,
+) -> str:
+    """aiduCAT 对齐: 终态 summary 用状态词（✅Completed / ⭕️Stopped / ❌Failed），
+    不再拿答案前 120 字当 summary。"""
+    if is_error:
+        return _t("status_failed")["zh_cn"]
+    if is_aborted:
+        return _t("status_stopped")["zh_cn"]
+    return _t("status_done")["zh_cn"]
 
 
 def _get_model_from_ctx() -> str | None:
@@ -385,30 +390,38 @@ class UnifiedControllerMixin:
         # Bug fix (v1.0.5): Split Phase 2 into two sub-paths:
         # The answer element must be created in BOTH paths so the answer text can be
         if "answer" not in session._creation_stages and (state.panel_visible or state.answer_dirty or state.answer_text):
-            new_elements: list[dict[str, Any]] = []
 
             # ── Path A & B: Always add answer streaming element FIRST ──
             # 嘟嘟定制: answer在上面流式输出
-            new_elements.append(_streaming_element(
+            answer_el = _streaming_element(
                 element_id=ANSWER_ELEMENT_ID,
                 text_size=session.body_text_size,
-            ))
+            )
 
             # ── Always add unified panel AFTER answer (嘟嘟定制: panel放底部) ──
-            new_elements.append(_build_session_panel(
+            panel_el = _build_session_panel(
                 session,
                 state,
                 self._cfg,
                 expanded=self._cfg.streaming_panel_expanded,
-            ))
+            )
 
-            # Add new elements before loading spinner (嘟嘟定制: 用 _LOADING_ELEMENT_ID 替代 _LOADING_HINT_ELEMENT_ID)
+            # aiduCAT 对齐: 顺序必须是 [answer, 状态行, panel]。
+            # answer 插到状态行之前，panel 插到状态行之后（两次 add 在同一批）。
             actions.append({
                 "action": "add_elements",
                 "params": {
                     "type": "insert_before",
                     "target_element_id": _LOADING_ELEMENT_ID,
-                    "elements": new_elements,
+                    "elements": [answer_el],
+                },
+            })
+            actions.append({
+                "action": "add_elements",
+                "params": {
+                    "type": "insert_after",
+                    "target_element_id": _LOADING_ELEMENT_ID,
+                    "elements": [panel_el],
                 },
             })
             # Delete loading hint
@@ -590,6 +603,22 @@ class UnifiedControllerMixin:
                 })
                 # Note: "panel" stage will be added after API success below
             # Note: panel_dirty and tool_steps_dirty are cleared AFTER
+
+        # ── aiduCAT 对齐: 同步卡片内状态行（状态词 + loading 动图）──
+        # 与 panel 更新同批发送（不增加 API 调用）。状态行在封卡时删除。
+        if (
+            _LOADING_ELEMENT_ID in session.existing_elements
+            and not session._streaming_closed
+            and (state.panel_dirty or state.tool_steps_dirty)
+        ):
+            _status_row = _loading_element(state.status_word)
+            actions.append({
+                "action": "partial_update_element",
+                "params": {
+                    "element_id": _LOADING_ELEMENT_ID,
+                    "partial_element": {"columns": _status_row["columns"]},
+                },
+            })
 
         # ── Delete loading hint if still present (safety net) ──
         _hint_delete_in_batch = False
@@ -813,14 +842,22 @@ class UnifiedControllerMixin:
                     )
                     retry_new_elements.append(panel_retry)
                     retry_actions_p2: list[dict[str, Any]] = []
-                    # 不用 insert_before，直接 add_elements 到末尾（loading 元素可能也不在了）
+                    # aiduCAT 对齐: 有状态行时保持 [answer, 状态行, panel]。
                     if _LOADING_ELEMENT_ID in session.existing_elements:
                         retry_actions_p2.append({
                             "action": "add_elements",
                             "params": {
                                 "type": "insert_before",
                                 "target_element_id": _LOADING_ELEMENT_ID,
-                                "elements": retry_new_elements,
+                                "elements": [retry_new_elements[0]],
+                            },
+                        })
+                        retry_actions_p2.append({
+                            "action": "add_elements",
+                            "params": {
+                                "type": "insert_after",
+                                "target_element_id": _LOADING_ELEMENT_ID,
+                                "elements": [retry_new_elements[1]],
                             },
                         })
                     else:
@@ -1097,7 +1134,7 @@ class UnifiedControllerMixin:
             # bug the user reported.
             # CRITICAL: Only call close_streaming ONCE per card lifecycle.
             # updated to config.summary.content.  The summary MUST be
-            seal_summary = _build_seal_summary(state)
+            seal_summary = _build_seal_summary(state, is_error=is_error, is_aborted=is_aborted)
 
             if not session._streaming_closed:
                 session.sequence += 1
@@ -1208,7 +1245,7 @@ class UnifiedControllerMixin:
                         # Close streaming AFTER batch_update
                         if not session._streaming_closed:
                             # Recompute seal_summary for retry (state may have changed)
-                            retry_summary = _build_seal_summary(state)
+                            retry_summary = _build_seal_summary(state, is_error=is_error, is_aborted=is_aborted)
                             session.sequence += 1
                             await self._client.cardkit_close_streaming(
                                 card_id, sequence=session.sequence, summary=retry_summary,
