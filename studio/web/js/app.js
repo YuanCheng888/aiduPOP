@@ -438,18 +438,6 @@ window.App = {
     }
   },
 
-  async restartGateway() {
-    if (!confirm("确定要重启 Hermes 网关服务吗？（通常热重载已生效，无需重启）")) return;
-    try {
-      const res = await fetch("/api/restart", { method: "POST" });
-      const json = await res.json();
-      const kind = json.ok ? (json.restarted === false ? "info" : "success") : "error";
-      this.toast(json.ok ? json.message : (json.error || "重启失败"), kind);
-    } catch (e) {
-      this.toast(`重启请求失败: ${e.message}`, "error");
-    }
-  },
-
   toast(msg, type = "info") {
     const wrap = document.getElementById("toastWrap");
     if (!wrap) return;

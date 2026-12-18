@@ -8,7 +8,6 @@ Provides:
 - POST /api/config      -> Deep-merge UI-managed keys into config.yaml & trigger Config().reload()
 - GET  /api/presets     -> Return built-in visual presets (Bubble Wave, Classic, Minimal)
 - GET  /api/health      -> Liveness/version probe
-- POST /api/restart     -> Restart gateway via systemctl --user (best-effort, honestly reported)
 - Static file serving from studio/web/ directory
 
 Safety design:
@@ -30,7 +29,6 @@ import os
 import re
 import shutil
 import socketserver
-import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -447,8 +445,6 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
         route = self._path_only()
         if route == "/api/config":
             self._handle_post_config()
-        elif route == "/api/restart":
-            self._handle_restart_gateway()
         else:
             self._send_json(404, {"ok": False, "error": "Not Found"})
 
@@ -526,43 +522,6 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(200, {"ok": True, "message": msg})
         else:
             self._send_json(400, {"ok": False, "error": msg})
-
-    def _handle_restart_gateway(self) -> None:
-        """尝试重启 hermes-gateway（尽力而为，如实回报）."""
-        try:
-            res = subprocess.run(
-                ["systemctl", "--user", "restart", "hermes-gateway"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-        except FileNotFoundError:
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "restarted": False,
-                    "message": "本机未安装 systemctl（如本地开发/macOS），未执行重启；配置改动通过热重载已生效。",
-                },
-            )
-            return
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "重启超时（systemctl 10s 未返回）"})
-            return
-        except OSError as e:
-            self._send_json(500, {"ok": False, "error": f"执行重启异常: {e}"})
-            return
-
-        if res.returncode == 0:
-            self._send_json(
-                200,
-                {"ok": True, "restarted": True, "message": "网关服务重启成功 (systemctl --user restart hermes-gateway)"},
-            )
-        else:
-            self._send_json(
-                500,
-                {"ok": False, "error": f"重启失败 (exit {res.returncode}): {res.stderr.strip() or '无错误输出'}"},
-            )
 
     def _send_json(self, status: int, data: dict[str, Any]) -> None:
         body = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")

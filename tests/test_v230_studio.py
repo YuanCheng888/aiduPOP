@@ -242,7 +242,37 @@ class TestStudioSecurity:
         assert handler._host_is_local() is expected
 
 
+class TestStudioRoutes:
+    def test_removed_restart_endpoint_returns_not_found(self, monkeypatch) -> None:
+        handler = StudioRequestHandler.__new__(StudioRequestHandler)
+        handler.headers = {"Host": "127.0.0.1:8765"}
+        handler.path = "/api/restart"
+        responses = []
+        monkeypatch.setattr(handler, "_send_json", lambda status, data: responses.append((status, data)))
+        monkeypatch.setattr(handler, "_handle_restart_gateway", lambda: None, raising=False)
+        handler.do_POST()
+        assert responses == [(404, {"ok": False, "error": "Not Found"})]
+
+    def test_style_config_endpoint_still_dispatches(self, monkeypatch) -> None:
+        handler = StudioRequestHandler.__new__(StudioRequestHandler)
+        handler.headers = {"Host": "127.0.0.1:8765"}
+        handler.path = "/api/config"
+        calls = []
+        monkeypatch.setattr(handler, "_handle_post_config", lambda: calls.append("config"))
+        handler.do_POST()
+        assert calls == ["config"]
+
+
 class TestStudioStaticFiles:
+    def test_remove_restart_control_but_keep_style_controls(self) -> None:
+        web_dir = Path(__file__).resolve().parent.parent / "studio" / "web"
+        html = (web_dir / "index.html").read_text(encoding="utf-8")
+        app = (web_dir / "js" / "app.js").read_text(encoding="utf-8")
+        assert "App.restartGateway()" not in html
+        assert "/api/restart" not in app
+        assert "App.openPreview()" in html
+        assert "App.saveConfig()" in html
+
     def test_web_assets_exist(self) -> None:
         web_dir = Path(__file__).resolve().parent.parent / "studio" / "web"
         assert (web_dir / "index.html").is_file()
