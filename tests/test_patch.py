@@ -541,8 +541,8 @@ class TestOnFeishuNormalize:
             raw_message=raw_message,
         )
 
-    def test_clears_thread_id_when_reply_to_and_source_thread_id_no_real_thread_id(self) -> None:
-        """Core fix: clear source.thread_id when reply_to + source_thread_id but no real_thread_id."""
+    def test_preserves_thread_id_when_reply_to_and_source_thread_id_no_real_thread_id(self) -> None:
+        """Preserve the adapter-resolved route even when raw data lacks a thread ID."""
         ctrl = _make_ctrl(enabled=True)
         source = self._make_source(thread_id="fake_thread")
         event = self._make_event(
@@ -558,8 +558,7 @@ class TestOnFeishuNormalize:
                 reply_anchor_id="a1",
             )
 
-        assert source.thread_id is None
-        assert event.source is source
+        assert source.thread_id == "fake_thread"
 
     def test_does_not_clear_thread_id_when_real_thread_id_exists(self) -> None:
         """When raw_message has a real thread_id, source.thread_id should remain."""
@@ -579,13 +578,8 @@ class TestOnFeishuNormalize:
 
         assert source.thread_id == "thread_from_reply"
 
-    def test_clears_thread_id_without_real_thread_id_even_when_no_reply_to(self) -> None:
-        """A synthetic source thread must not survive without a native thread id.
-
-        The v2.6 native-thread normalization intentionally does not depend on
-        ``reply_to``: a missing raw thread id means the source value cannot be
-        trusted as a Feishu topic identifier.
-        """
+    def test_preserves_thread_id_without_real_thread_id_even_when_no_reply_to(self) -> None:
+        """Preserve the adapter-resolved route even when raw data lacks a thread ID."""
         ctrl = _make_ctrl(enabled=True)
         source = self._make_source(thread_id="some_thread")
         event = self._make_event(
@@ -600,7 +594,7 @@ class TestOnFeishuNormalize:
                 event=event,
             )
 
-        assert source.thread_id is None
+        assert source.thread_id == "some_thread"
 
     def test_does_not_clear_thread_id_when_no_source_thread_id(self) -> None:
         """When source has no thread_id, no clearing needed."""
@@ -669,7 +663,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_raw_message_as_object(self) -> None:
         """raw_message is an object with .event.message."""
@@ -684,7 +678,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_raw_message_dict_without_event_key(self) -> None:
         """raw_message is dict without 'event' key — falls back to raw.get('message')."""
@@ -698,7 +692,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_raw_message_as_object_without_event(self) -> None:
         """raw_event is not a dict, falls back to getattr(raw_event, 'message', None)."""
@@ -713,7 +707,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_raw_message_is_none(self) -> None:
         """When raw_message is None, real_thread_id is None — should still work."""
@@ -724,7 +718,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_raw_message_as_object_with_thread_id_attr(self) -> None:
         """raw_message is an object with .thread_id attribute."""
@@ -755,7 +749,7 @@ class TestOnFeishuNormalize:
         with patch("hermes_lark_streaming.patching.hooks.get_controller", return_value=ctrl):
             on_feishu_normalize(message_id="m1", source=source, event=event)
 
-        assert source.thread_id is None
+        assert source.thread_id == "bad_thread"
 
     def test_no_raw_event_falls_back_to_raw_message_key(self) -> None:
         """When raw_event is None, try raw.get('message')."""

@@ -146,6 +146,13 @@ def _wrap_feishu_adapter_send(orig_send: Callable) -> Callable:
                     # Agent still running, card not yet sent — don't interfere
                     return await orig_send(self_feishu, chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs)
 
+        # A static gateway card only supports chat-level sends. Keep explicit
+        # routing intact after the streaming duplicate guard above.
+        if reply_to or (metadata and (metadata.get("thread_id") or metadata.get("reply_to_message_id"))):
+            return await orig_send(
+                self_feishu, chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs,
+            )
+
         # v1.3.2 fix (B3-04): the previous detection used a bare substring
         _stripped = content.strip()
         _is_stop_response = (

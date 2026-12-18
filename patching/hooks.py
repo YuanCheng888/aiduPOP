@@ -54,7 +54,7 @@ def on_feishu_normalize(
     event: Any,
     reply_anchor_id: str | None = None,
 ) -> None:
-    """[注入点 0] _handle_message source 赋值后 — 修正飞书引用消息的虚假 thread_id."""
+    """Record inbound activity without rewriting the host's session source."""
     ctrl = get_controller()
     if not ctrl.enabled:
         return
@@ -103,12 +103,8 @@ def on_feishu_normalize(
         reply_to,
     )
 
-    # Only a native message thread id may become the routing anchor.  A
-    # synthesized source value would otherwise split one conversation across
-    # unrelated topics.
-    if source_thread_id and not real_thread_id:
-        source.thread_id = None
-        event.source = source
+    # The official adapter owns session routing. Do not clear the resolved
+    # thread ID even when the plugin is handed a partial raw payload.
 
 def on_message_started(
     *,

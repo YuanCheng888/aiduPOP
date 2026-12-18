@@ -90,8 +90,7 @@ def _wrap_handle_message_with_agent(orig: Callable) -> Callable:
         mid = event.message_id
         anchor_id = self._reply_anchor_for_event(event)
         chat_id = source.chat_id if hasattr(source, "chat_id") else ""
-        # v1.8.1 (P1): 飞书话题隔离键。on_feishu_normalize（_handle_message
-        # 顶部）已先行修正引用消息的虚假 thread_id，此处读到的是真实值。
+        # Use the topic ID resolved by the host adapter, without rewriting it.
         thread_id = getattr(source, "thread_id", None)
         # v1.8.1 (P1): START 钩子只对飞书渠道生效。此前无平台过滤：QQ/
         # Telegram 等其它渠道的消息也会创建流式卡会话，卡片创建时对
@@ -754,83 +753,18 @@ def _wrap_run_background_task(orig: Callable) -> Callable:
 # ── Cron delivery wrapper ──────────────────────────────────────────
 
 def _wrap_cron_deliver(orig: Callable) -> Callable:
-    """Intercept cron ``_deliver_result`` and redirect Feishu deliveries to CardKit cards."""
+    """Keep Cron on the host transport, without replacing the live adapter."""
 
     @functools.wraps(orig)
     def wrapper(job, content, adapters=None, loop=None, **kwargs):
-        # Only intercept when there are adapters with a Feishu/Lark platform
-        if not adapters:
-            return orig(job, content, adapters=adapters, loop=loop, **kwargs)
+        from .adapter import _preserve_host_send_routing
 
-        feishu_adapter = None
-
-        try:
-            from gateway.config import Platform
-
-            for p in list(adapters.keys()):
-                pn = p.value.lower() if hasattr(p, "value") else str(p).lower()
-                if pn in ("feishu", "lark"):
-                    feishu_adapter = adapters[p]
-                    break
-        except (ImportError, AttributeError):
-            pass
-
-        if feishu_adapter is None:
-            return orig(job, content, adapters=adapters, loop=loop, **kwargs)
-
-        _logger.info(
-            "hermes-lark-streaming v%s: cron delivery intercepted, redirecting to card (job=%s)",
-            __version__,
-            job.get("id", "?")[:12],
-        )
-
-        # ── Temporarily replace Feishu adapter.send with card-sending version ──
-        original_send = feishu_adapter.send
-
-        async def _card_sending_send(chat_id, content, **send_kwargs):
-            """Redirect Feishu adapter.send to CardKit card delivery."""
-            try:
-                from ..controller import get_controller
-                ctrl = get_controller()
-                _logger.info(
-                    "cron _card_sending_send: ctrl.enabled=%s chat=%s content_len=%d",
-                    ctrl.enabled,
-                    chat_id[:12] if chat_id else "?",
-                    len(content) if content else 0,
-                )
-                if ctrl.enabled and content:
-                    cleaned = content
-                    if not cleaned.strip():
-                        cleaned = content
-
-                    await ctrl._do_cron_deliver(chat_id, cleaned.strip())
-
-                    _logger.info(
-                        "hermes-lark-streaming v%s: cron card delivered: chat=%s",
-                        __version__,
-                        chat_id[:12],
-                    )
-                    # Return a success result so the original _deliver_result
-                    # thinks the send succeeded
-                    try:
-                        from gateway.platforms.base import SendResult
-                        return SendResult(success=True)
-                    except (ImportError, AttributeError):
-                        return None
-            except Exception:
-                _logger.debug("HLS: card send interception failed", exc_info=True)
-
-            # Fallback: send plain text via the original adapter
-            return await original_send(chat_id, content, **send_kwargs)
-
-        feishu_adapter.send = _card_sending_send
-        # Use counter instead of boolean flag — same rationale as _hls_bg_sending.
-        feishu_adapter._hls_cron_sending = getattr(feishu_adapter, '_hls_cron_sending', 0) + 1
+        # The host schedules Cron sends with this context; unrelated turns keep
+        # their own context and never see a replaced adapter or send method.
+        token = _preserve_host_send_routing.set(True)
         try:
             return orig(job, content, adapters=adapters, loop=loop, **kwargs)
         finally:
-            feishu_adapter.send = original_send
-            # v1.3.2 fix (B3-06): default to 0 (not 1) for consistency.
-            feishu_adapter._hls_cron_sending = getattr(feishu_adapter, '_hls_cron_sending', 0) - 1
+            _preserve_host_send_routing.reset(token)
 
     return wrapper
