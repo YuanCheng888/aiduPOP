@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import time
 from typing import Any, Callable
@@ -17,6 +18,193 @@ from . import (
 )
 
 # ── GatewayRunner method wrappers ──────────────────────────────────
+
+
+def _bound_turn_origin() -> str | None:
+    try:
+        from gateway.session_context import bound_turn_origin
+    except ImportError:
+        return None
+    return bound_turn_origin()
+
+
+def _is_feishu_source(source) -> bool:
+    return getattr(getattr(source, "platform", None), "value", "").lower() in ("feishu", "lark")
+
+
+def _silent_delegation(result, answer):
+    try:
+        from gateway.response_filters import (
+            is_autonomous_silence_response, is_intentional_silence_agent_result,
+        )
+    except ImportError:
+        return answer.strip().upper() in {"SILENT", "NO_REPLY", "NO REPLY"} or answer.lstrip().upper().startswith("[SILENT]")
+    return is_intentional_silence_agent_result(result, answer) or is_autonomous_silence_response(answer)
+
+
+async def _seal_confirmed_card(message_id, result, ctx):
+    from .hooks import on_message_completed
+    from ..controller import get_controller
+
+    ctrl = get_controller()
+    session = ctrl._sess_get(message_id) if ctrl.enabled and message_id else None
+    if session is None:
+        return False
+    answer = result.get("final_response") or ""
+    try:
+        await asyncio.wait_for(session._card_ready.wait(), timeout=10)
+        if (session.card_id and session.card_msg_id and not result.get("failed")
+                and isinstance(answer, str) and answer.strip() and not _silent_delegation(result, answer)):
+            ready = on_message_completed(
+                message_id=message_id, answer=answer, model=result.get("model", ""),
+                duration=time.monotonic() - ctx["_msg_start_time"], schedule=False,
+            )
+            if ready and await ctrl._do_linear_complete(session):
+                # A successful close alone can still leave an empty card when
+                # the answer element failed creation. Let Hermes send in that case.
+                if "answer" in session._creation_stages:
+                    return True
+    except Exception:
+        _logger.debug("delegation card could not finalize; yielding to native delivery", exc_info=True)
+    await ctrl._emergency_close_streaming(session)
+    ctrl._cleanup(message_id)
+    return False
+
+
+def _wrap_build_turn_context(orig):
+    @functools.wraps(orig)
+    def wrapper(self, *args, **kwargs):
+        built = orig(self, *args, **kwargs)
+        ctx = _msg_ctx.get()
+        if ctx is not None and _is_feishu_source(built[0].source):
+            # The correction arrives in another task; the executor and the
+            # original gateway task still hold this same per-turn dictionary.
+            built[0]._hls_card_context = ctx
+        return built
+
+    return wrapper
+
+
+def _wrap_redirect_active_turn(orig):
+    @functools.wraps(orig)
+    def wrapper(self, running_agent, text, session_key, event):
+        accepted = orig(self, running_agent, text, session_key, event)
+        if not accepted:
+            return accepted
+        try:
+            source = event.source
+            if (not _is_feishu_source(source) or source.chat_type != "dm"
+                    or getattr(source, "thread_id", None) or getattr(event, "internal", False)):
+                return accepted
+            turn = self._session_state(session_key).turn
+            host_ctx = turn.ctx
+            ctx = getattr(host_ctx, "_hls_card_context", None)
+            if turn.agent is not running_agent or not ctx or ctx.get("_no_card"):
+                return accepted
+            new_id = str(event.message_id or "")
+            anchor = host_ctx.event_message_id
+            old_id = ctx.get("message_id")
+            if (not old_id or not new_id or new_id == old_id or not anchor
+                    or host_ctx.inbound_message_id != new_id
+                    or host_ctx.source.chat_id != source.chat_id):
+                return accepted
+            from .hooks import on_message_aborted, on_message_started
+
+            # Start the new card and switch the shared routing key. Do not
+            # register an old->new completion alias: delayed old work must
+            # never be able to finalize the new card.
+            on_message_started(message_id=new_id, chat_id=source.chat_id, anchor_id=anchor,
+                               thread_id=None, independent=True)
+            ctx.update(message_id=new_id, event_message_id=new_id, anchor_id=anchor,
+                       card_sent=False, _hls_redirected=True, _msg_start_time=time.monotonic())
+            on_message_aborted(message_id=old_id)
+        except Exception:
+            _logger.debug("Feishu redirect card handoff failed", exc_info=True)
+        return accepted
+
+    return wrapper
+
+
+async def _finish_redirect_card(ctx, result):
+    owns_final = (isinstance(result, dict) and not result.get("already_sent")
+                  and not result.get("_notification_reply_muted")
+                  and result.get("queued_terminal_inbound_id") in (None, ctx["message_id"]))
+    if await _seal_confirmed_card(ctx["message_id"], result if owns_final else {}, ctx):
+        result["already_sent"] = True
+        ctx["card_sent"] = True
+    return result
+
+
+def _wrap_run_agent_queued_followup(orig):
+    @functools.wraps(orig)
+    async def wrapper(self, turn_ctx, adapter, pending, pending_event, response, result, stream_task):
+        ctx = _msg_ctx.get()
+        origin = getattr(pending_event, "turn_origin", None)
+        if (ctx is None or not _is_feishu_source(turn_ctx.source)
+                or ctx.get("message_id") != turn_ctx.inbound_message_id
+                or not callable(origin) or origin() != "delegation_result"
+                or not isinstance(response, dict) or not isinstance(result, dict)
+                or result.get("interrupted") or turn_ctx.mute_notification_reply):
+            return await orig(self, turn_ctx, adapter, pending, pending_event, response, result, stream_task)
+        # Hermes delivers the dispatch acknowledgment before it enters the next
+        # _run_agent. Don't let an existing placeholder impersonate delivery.
+        ctx["card_sent"] = await _seal_confirmed_card(ctx["message_id"], response, ctx)
+        ctx["_native_queued_dispatch"] = not ctx["card_sent"]
+        try:
+            return await orig(self, turn_ctx, adapter, pending, pending_event, response, result, stream_task)
+        finally:
+            ctx.pop("_native_queued_dispatch", None)
+
+    return wrapper
+
+
+async def _run_delegation_card(invoke, source, card_key, anchor, display_metadata):
+    """Use the producer ID for card state, never as a transport anchor."""
+    from .adapter import _preserve_host_send_routing
+    from .hooks import on_message_started
+    from ..controller import get_controller
+
+    parent = _msg_ctx.get()
+    if parent is not None:
+        parent["_delegation_followup"] = True
+    chat_id = getattr(source, "chat_id", None)
+    # Create-by-chat cannot preserve an explicit anchor or topic. Diagnostic
+    # wakes and no-reply turns stay under the host's visibility policy.
+    can_card = (bool(card_key and chat_id) and not anchor and not getattr(source, "thread_id", None)
+                and display_metadata.get("notification_category") != "diagnostic"
+                and display_metadata.get("reply_expected") is not False
+                and not _preserve_host_send_routing.get())
+    if can_card:
+        can_card = get_controller().enabled
+    ctx = {"message_id": card_key, "event_message_id": card_key if can_card else "",
+           "_no_card": not can_card, "_msg_start_time": time.monotonic()}
+    token = _msg_ctx.set(ctx)
+    previous_thread = getattr(_thread_local_ctx, "data", None)
+    _thread_local_ctx.data = ctx
+    route_token = _preserve_host_send_routing.set(not can_card or _preserve_host_send_routing.get())
+    try:
+        if can_card:
+            on_message_started(message_id=card_key, chat_id=chat_id, anchor_id=None, thread_id=None)
+        try:
+            result = await invoke()
+        except BaseException:
+            if can_card:
+                await _seal_confirmed_card(ctx["message_id"], {}, ctx)
+            raise
+        if not can_card:
+            return result
+        if ctx.get("_hls_redirected"):
+            return await _finish_redirect_card(ctx, result)
+        owns_final = (isinstance(result, dict) and not result.get("already_sent")
+                      and not result.get("_notification_reply_muted")
+                      and result.get("queued_terminal_inbound_id") in (None, card_key))
+        if await _seal_confirmed_card(card_key, result if owns_final else {}, ctx):
+            result["already_sent"] = True
+        return result
+    finally:
+        _preserve_host_send_routing.reset(route_token)
+        _msg_ctx.reset(token)
+        _thread_local_ctx.data = previous_thread
 
 
 def _context_max_from(ctx, result) -> int:
@@ -101,6 +289,11 @@ def _wrap_handle_message_with_agent(orig: Callable) -> Callable:
         _platform_name = getattr(getattr(source, "platform", None), "value", "").lower()
         _is_feishu = _platform_name in ("feishu", "lark")
 
+        origin = getattr(event, "turn_origin", None)
+        if _is_feishu and callable(origin) and origin() == "delegation_result":
+            # This card belongs to the agent wrapper, not the inbound hook.
+            return await orig(self, event, source, *args, **kwargs)
+
         # Track this message as started (for interrupt detection)
         with _started_msg_ids_lock:
             _started_msg_ids.add(mid)
@@ -145,6 +338,9 @@ def _wrap_handle_message_with_agent(orig: Callable) -> Callable:
 
         # point to the new message's context. We must use the original
         ctx = msg_context
+        if ctx.get("_delegation_followup") or ctx.get("_hls_redirected"):
+            _hls_cleanup_ctx()
+            return result
 
         # AST injection, so we return None to simulate "stale agent result",
         if result is not None:
@@ -270,6 +466,20 @@ def _wrap_run_agent(orig: Callable) -> Callable:
         channel_prompt=None,
         **kwargs,
     ):
+        async def invoke():
+            return await orig(
+                self, message, context_prompt, history, source, session_id,
+                session_key=session_key, run_generation=run_generation,
+                _interrupt_depth=_interrupt_depth, event_message_id=event_message_id,
+                channel_prompt=channel_prompt, **kwargs,
+            )
+
+        if _is_feishu_source(source) and _bound_turn_origin() == "delegation_result":
+            return await _run_delegation_card(
+                invoke, source, kwargs.get("inbound_message_id"), event_message_id,
+                {**(kwargs.get("persist_user_display_metadata") or {}),
+                 "reply_expected": kwargs.get("reply_expected")},
+            )
         # message's ID. We must create a fresh context for the recursive call
         _saved_parent_ctx = None  # Will hold parent context for restoration
         _original_msg_context_ref = None  # Reference to the original msg_context dict
@@ -330,25 +540,23 @@ def _wrap_run_agent(orig: Callable) -> Callable:
         # v1.3.4 fix (P1): 确保 orig() 抛异常时 _saved_parent_ctx 被恢复。
         # 错误的 message_id（"wrong card gets completion" bug）。
         try:
-            result = await orig(
-                self,
-                message,
-                context_prompt,
-                history,
-                source,
-                session_id,
-                session_key=session_key,
-                run_generation=run_generation,
-                _interrupt_depth=_interrupt_depth,
-                event_message_id=event_message_id,
-                channel_prompt=channel_prompt,
-                **kwargs,
-            )
+            result = await invoke()
         except BaseException:
             if _saved_parent_ctx is not None:
                 _msg_ctx.set(_saved_parent_ctx)
                 _thread_local_ctx.data = dict(_saved_parent_ctx)
             raise
+
+        if ctx is not None and ctx.get("_hls_redirected") and not ctx.get("_delegation_followup"):
+            try:
+                return await _finish_redirect_card(ctx, result)
+            finally:
+                if _saved_parent_ctx is not None:
+                    if _original_msg_context_ref is not None:
+                        # Keep the outer placeholder from vetoing native fallback.
+                        _original_msg_context_ref["_hls_redirected"] = True
+                    _msg_ctx.set(_saved_parent_ctx)
+                    _thread_local_ctx.data = dict(_saved_parent_ctx)
 
         # v1.8.1 (P1): hermes _run_agent 的 except 分支直接返回错误字符串
         # 而非 result dict。回合已结束但 message.completed 从未触发——若不
@@ -391,6 +599,16 @@ def _wrap_run_agent(orig: Callable) -> Callable:
         # Previous bug: only A's ABORTED COMPLETE was fired, leaving
         # - B's card quotes A's text (stale session content)
         ctx = _msg_ctx.get()
+        if ctx is not None and ctx.get("_delegation_followup"):
+            # A queued delegation's body is not the opener's answer. Its
+            # delivery receipt (or absence) belongs to that terminal turn.
+            if _saved_parent_ctx is not None:
+                _saved_parent_ctx["_delegation_followup"] = True
+                if _original_msg_context_ref is not None:
+                    _original_msg_context_ref["_delegation_followup"] = True
+                _msg_ctx.set(_saved_parent_ctx)
+                _thread_local_ctx.data = dict(_saved_parent_ctx)
+            return result
         if _saved_parent_ctx is not None:
             # Step 1: Fire B's (child) COMPLETE hook normally
             if ctx is not None:

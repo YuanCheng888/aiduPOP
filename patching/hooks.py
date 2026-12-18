@@ -113,6 +113,7 @@ def on_message_started(
     anchor_id: str | None = None,
     thread_id: str | None = None,
     session_key: str | None = None,
+    independent: bool = False,
     **kwargs: Any,
 ) -> None:
     """[注入点 1] 函数开头 — message.started."""
@@ -125,6 +126,7 @@ def on_message_started(
             chat_id=chat_id,
             anchor_id=anchor_id,
             thread_id=thread_id,
+            **({"independent": True} if independent else {}),
         )
     except Exception as exc:
         _logger.warning("on_message_started error: %s", exc, exc_info=True)
@@ -147,6 +149,7 @@ def on_message_completed(
     reasoning_tokens: int = 0,
     estimated_cost_usd: float = 0.0,
     cost_status: str = "unknown",
+    schedule: bool = True,
 ) -> bool:
     """[注入点 2] return 前 — message.completed."""
     return bool(
@@ -165,6 +168,7 @@ def on_message_completed(
             reasoning_tokens=reasoning_tokens,
             estimated_cost_usd=estimated_cost_usd,
             cost_status=cost_status,
+            **({} if schedule else {"schedule": False}),
         )
     )
 

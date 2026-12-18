@@ -439,8 +439,9 @@ class StreamCardController(ControllerMixin, UnifiedControllerMixin):
         chat_id: str,
         anchor_id: str | None = None,
         thread_id: str | None = None,
+        independent: bool = False,
     ) -> None:
-        """消息处理开始 — 创建会话 + 发占位卡片."""
+        """消息处理开始 — 创建会话 + 发占位卡片。"""
         if not self.enabled:
             return
         if not message_id:
@@ -474,7 +475,9 @@ class StreamCardController(ControllerMixin, UnifiedControllerMixin):
         # 群聊/私聊（thread_id=None）退回 chat_id 维度，均与 hermes 会话
         # 语义逐场景对齐。
         new_scope = thread_id or chat_id
-        for existing_msg_id, existing_session in self._sess_canonical_items_snapshot():
+        # Live redirects explicitly close the old card without aliasing late work.
+        existing_cards = () if independent else self._sess_canonical_items_snapshot()
+        for existing_msg_id, existing_session in existing_cards:
             existing_scope = existing_session.thread_id or existing_session.chat_id
             if existing_scope != new_scope:
                 continue
@@ -834,6 +837,7 @@ class StreamCardController(ControllerMixin, UnifiedControllerMixin):
         reasoning_tokens: int = 0,
         estimated_cost_usd: float = 0.0,
         cost_status: str = "unknown",
+        schedule: bool = True,
     ) -> bool:
         """消息处理完成 — 构建终端卡片."""
         if not self.enabled:
@@ -962,7 +966,8 @@ class StreamCardController(ControllerMixin, UnifiedControllerMixin):
 
         session.state = COMPLETING
 
-        self._complete_session(session)
+        if schedule:
+            self._complete_session(session)
         return True
 
     async def on_cron_deliver_async(

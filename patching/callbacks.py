@@ -15,6 +15,9 @@ from . import (
 
 def _resolve_eid(fallback_eid: str | None) -> str | None:
     """Re-resolve the current event_message_id from _msg_ctx at call time."""
+    ctx = _msg_ctx.get()
+    if ctx is not None and ctx.get("_no_card"):
+        return None
     _eid = _get_event_message_id()
     return _eid if _eid else fallback_eid
 

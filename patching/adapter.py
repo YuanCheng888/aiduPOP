@@ -113,6 +113,8 @@ def _wrap_feishu_adapter_send(orig_send: Callable) -> Callable:
         # ── Agent path: suppress duplicate text reply ──
         ctx = _msg_ctx.get(None)
         if ctx is not None:
+            if ctx.get("_native_queued_dispatch") or (ctx.get("_hls_redirected") and not ctx.get("card_sent")):
+                return await orig_send(self_feishu, chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs)
             eid = ctx.get("event_message_id", "")
             if eid:
                 # We're inside an agent message pipeline.

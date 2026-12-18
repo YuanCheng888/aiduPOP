@@ -96,6 +96,27 @@ def test_on_interrupted_uses_new_message_id_and_anchor_alias() -> None:
     assert ctrl._sessions["old"].state == ABORTED
 
 
+def test_redirect_start_does_not_alias_old_card_completion() -> None:
+    ctrl = StreamCardController()
+    _enable(ctrl)
+    with patch.object(ctrl, "_fire_and_forget", side_effect=lambda coro, loop: coro.close()):
+        ctrl.on_message_started(message_id="om_old", chat_id="oc_fixture")
+        old = ctrl._sessions["om_old"]
+        old.state = STREAMING
+        ctrl.on_answer(message_id="om_old", text="old text")
+        ctrl.on_message_started(message_id="om_new", chat_id="oc_fixture",
+                                anchor_id="om_new", independent=True)
+        ctrl.on_aborted(message_id="om_old")
+        assert ctrl.on_completed(message_id="om_old", answer="late old final") is False
+        ctrl.on_answer(message_id="om_new", text="new text")
+
+    assert ctrl._sessions["om_old"] is not ctrl._sessions["om_new"]
+    assert "om_old" not in ctrl._interrupt_map
+    assert old.state == ABORTED
+    assert old.unified_state.answer_text == "old text"
+    assert ctrl._sessions["om_new"].unified_state.answer_text == "new text"
+
+
 def test_anchor_alias_does_not_inflate_active_session_count() -> None:
     ctrl = StreamCardController()
     _enable(ctrl)

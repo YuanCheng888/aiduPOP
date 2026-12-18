@@ -170,6 +170,9 @@ from .gateway import (  # noqa: E402
     _wrap_handle_message,
     _wrap_handle_message_with_agent,
     _wrap_run_agent,
+    _wrap_run_agent_queued_followup,
+    _wrap_build_turn_context,
+    _wrap_redirect_active_turn,
     _wrap_run_background_task,
     _wrap_cron_deliver,
     _wrap_run_conversation,
@@ -296,6 +299,19 @@ def _apply_gateway_runner_patches() -> bool:
             _patched_methods.append('_run_agent')
         else:
             _logger.warning("hermes-lark-streaming: GatewayRunner._run_agent not found, skipping patch")
+
+        if hasattr(GatewayRunner, '_run_agent_build_turn_context') and hasattr(GatewayRunner, '_redirect_active_turn'):
+            GatewayRunner._run_agent_build_turn_context = _wrap_build_turn_context(
+                GatewayRunner._run_agent_build_turn_context
+            )
+            GatewayRunner._redirect_active_turn = _wrap_redirect_active_turn(GatewayRunner._redirect_active_turn)
+            _patched_methods.extend(('_run_agent_build_turn_context', '_redirect_active_turn'))
+
+        if hasattr(GatewayRunner, '_run_agent_queued_followup'):
+            GatewayRunner._run_agent_queued_followup = _wrap_run_agent_queued_followup(
+                GatewayRunner._run_agent_queued_followup
+            )
+            _patched_methods.append('_run_agent_queued_followup')
 
         try:
             GatewayRunner._run_background_task = _wrap_run_background_task(
